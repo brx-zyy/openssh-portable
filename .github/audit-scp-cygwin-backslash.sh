@@ -8,13 +8,12 @@ mkdir -p "$tmp/target" "$tmp/outside"
 
 cat > "$tmp/fake-ssh.c" <<'EOF'
 #include <unistd.h>
-#include <stddef.h>
 
 int
 main(void)
 {
 	char ack;
-	static const char header[] = "C0644 7 ..\\\\outside\\\\poc.txt\n";
+	static const char header[] = "C0644 7 ..\\outside\\poc.txt\n";
 	if (read(STDIN_FILENO, &ack, 1) != 1)
 		return 10; /* initial SCP acknowledgement */
 	if (write(STDOUT_FILENO, header, sizeof(header) - 1) !=
