@@ -36,6 +36,7 @@ limitations under the License.
 #include "readconf.h"
 
 /* Externs that mux.c declares. */
+int debug_flag = 0; /* Normally provided by ssh.c; this harness does not link it. */
 int tty_flag = 0;
 Options options;
 char *host = NULL;
