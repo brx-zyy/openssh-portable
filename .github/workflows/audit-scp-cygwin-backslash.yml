@@ -1,0 +1,38 @@
+name: Audit - Cygwin legacy SCP path traversal
+on:
+  push:
+    branches:
+      - audit/scp-cygwin-backslash-20261129
+
+permissions: read-all
+
+jobs:
+  reproduce:
+    runs-on: windows-2025
+    env:
+      EPHEMERAL_VM: yes
+      CYGWIN: "winsymlinks:native"
+    steps:
+      - name: Install Cygwin
+        id: cygwin_install
+        uses: cygwin/cygwin-install-action@a3d72946b163026bbd0fa9a88379ccbda4bd86bb
+
+      - name: Checkout fork
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+
+      - name: Setup Cygwin build dependencies
+        run: |
+          sh -c "timeout 1200 .github/setup_ci.sh cygwin-release windows-2025 || .github/setup_ci.sh cygwin-release windows-2025"
+        env:
+          CYGWIN_SETUP: ${{ steps.cygwin_install.outputs.setup }}
+
+      - name: Configure
+        run: |
+          sh -c autoreconf
+          sh ./.github/configure.sh cygwin-release
+
+      - name: Build OpenSSH from this fork
+        run: make -j2
+
+      - name: Run malicious legacy SCP server probe
+        run: sh .github/audit-scp-cygwin-backslash.sh
