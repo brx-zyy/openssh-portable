@@ -3,10 +3,11 @@ set -eu
 repo=$(pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-mkdir -p "$tmp/target" "$tmp/outside"
+mkdir -p "$tmp/target" "$tmp/outside" "$tmp/benign-target"
 
 cat > "$tmp/fake-ssh.c" <<'EOF'
 #include <stddef.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 static int
@@ -28,6 +29,8 @@ main(void)
 	static const char source_dir[] = "D0755 0 source\n";
 	static const char traversal_dir[] = "D0755 0 ..\\..\\outside\n";
 	static const char file[] = "C0644 7 poc.txt\n";
+	static const char benign_file[] = "C0644 7 normal.txt\n";
+	const char *benign = getenv("FAKE_SSH_BENIGN");
 
 	if (read_ack() != 0)
 		return 10;
@@ -35,33 +38,53 @@ main(void)
 		return 11;
 	if (read_ack() != 0)
 		return 12;
+
+	if (benign != NULL) {
+		if (send_data(benign_file, sizeof(benign_file) - 1) != 0)
+			return 13;
+		if (read_ack() != 0)
+			return 14;
+		if (send_data("NORMAL\n", 7) != 0)
+			return 15;
+		if (send_data("\0", 1) != 0)
+			return 16;
+		if (read_ack() != 0)
+			return 17;
+		if (send_data("E\n", 2) != 0)
+			return 18;
+		if (read_ack() != 0)
+			return 19;
+		return 0;
+	}
+
 	if (send_data(traversal_dir, sizeof(traversal_dir) - 1) != 0)
-		return 13;
-	if (read_ack() != 0)
-		return 14;
-	if (send_data(file, sizeof(file) - 1) != 0)
-		return 15;
-	if (read_ack() != 0)
-		return 16;
-	if (send_data("PWNED!\n", 7) != 0)
-		return 17;
-	if (send_data("\0", 1) != 0)
-		return 18;
-	if (read_ack() != 0)
-		return 19;
-	if (send_data("E\n", 2) != 0)
 		return 20;
 	if (read_ack() != 0)
 		return 21;
-	if (send_data("E\n", 2) != 0)
+	if (send_data(file, sizeof(file) - 1) != 0)
 		return 22;
 	if (read_ack() != 0)
 		return 23;
+	if (send_data("PWNED!\n", 7) != 0)
+		return 24;
+	if (send_data("\0", 1) != 0)
+		return 25;
+	if (read_ack() != 0)
+		return 26;
+	if (send_data("E\n", 2) != 0)
+		return 27;
+	if (read_ack() != 0)
+		return 28;
+	if (send_data("E\n", 2) != 0)
+		return 29;
+	if (read_ack() != 0)
+		return 30;
 	return 0;
 }
 EOF
 
 gcc -Wall -Wextra -O2 -o "$tmp/fake-ssh.exe" "$tmp/fake-ssh.c"
+
 if (
 	cd "$tmp"
 	"$repo/scp.exe" -O -r -S "$tmp/fake-ssh.exe" fakehost:source target
@@ -75,5 +98,19 @@ if [ -e "$tmp/outside/poc.txt" ]; then
 	cat "$tmp/outside/poc.txt"
 	exit 1
 fi
-
 echo "PATCH VERIFIED: legacy SCP rejected the backslash path before writing outside the target."
+
+# Control: an ordinary filename and payload must still transfer successfully.
+(
+	cd "$tmp"
+	FAKE_SSH_BENIGN=1 "$repo/scp.exe" -O -r -S "$tmp/fake-ssh.exe" fakehost:source benign-target
+)
+if [ ! -f "$tmp/benign-target/source/normal.txt" ]; then
+	echo "FAIL: benign legacy SCP transfer did not create the expected file."
+	exit 1
+fi
+if [ "$(cat "$tmp/benign-target/source/normal.txt")" != "NORMAL" ]; then
+	echo "FAIL: benign legacy SCP transfer content did not match."
+	exit 1
+fi
+echo "BENIGN CONTROL PASSED: normal.txt transferred with the expected contents."
