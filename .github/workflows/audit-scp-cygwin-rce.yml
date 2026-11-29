@@ -20,7 +20,7 @@ jobs:
       - name: Normalize build scripts to LF
         shell: pwsh
         run: |
-          $paths = git ls-files '*.sh' 'configure' 'configure.ac' 'config.guess' 'config.sub' 'fixalgorithms'
+          $paths = git ls-files '*.sh' 'configure' 'configure.ac' 'config.guess' 'config.sub' 'fixalgorithms' '.github/configs'
           foreach ($path in $paths) {
             if (Test-Path $path) {
               $fullPath = (Resolve-Path $path).Path
