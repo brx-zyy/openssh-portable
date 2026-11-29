@@ -1,0 +1,50 @@
+#!/bin/sh
+set -eu
+repo=$(pwd -P)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+mkdir -p "$tmp/target"
+
+cat > "$tmp/fake-ssh.c" <<'EOF'
+#include <stddef.h>
+#include <unistd.h>
+
+static int read_ack(void) {
+	char ack;
+	return read(STDIN_FILENO, &ack, 1) == 1 ? 0 : -1;
+}
+static int send_data(const char *s, size_t len) {
+	return write(STDOUT_FILENO, s, len) == (ssize_t)len ? 0 : -1;
+}
+int main(void) {
+	static const char dir[] = "D0755 0 source\n";
+	static const char file[] = "C0644 7 normal.txt\n";
+	if (read_ack() != 0) return 10;
+	if (send_data(dir, sizeof(dir)-1) != 0) return 11;
+	if (read_ack() != 0) return 12;
+	if (send_data(file, sizeof(file)-1) != 0) return 13;
+	if (read_ack() != 0) return 14;
+	if (send_data("normal\n", 7) != 0) return 15;
+	if (send_data("\0", 1) != 0) return 16;
+	if (read_ack() != 0) return 17;
+	if (send_data("E\n", 2) != 0) return 18;
+	if (read_ack() != 0) return 19;
+	return 0;
+}
+EOF
+
+gcc -Wall -Wextra -O2 -o "$tmp/fake-ssh.exe" "$tmp/fake-ssh.c"
+(
+	cd "$tmp"
+	"$repo/scp.exe" -O -r -S "$tmp/fake-ssh.exe" fakehost:source target
+)
+if [ ! -f "$tmp/target/source/normal.txt" ]; then
+	echo "FAIL: benign legacy SCP transfer did not create target/source/normal.txt."
+	find "$tmp" -maxdepth 5 -type f -print
+	exit 1
+fi
+if [ "$(cat "$tmp/target/source/normal.txt")" != "normal" ]; then
+	echo "FAIL: benign transfer contents were not preserved."
+	exit 1
+fi
+echo "BENIGN CONTROL PASSED: normal.txt transferred with the expected contents."
