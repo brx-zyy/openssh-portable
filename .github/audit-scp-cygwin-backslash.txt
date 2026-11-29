@@ -62,17 +62,18 @@ main(void)
 EOF
 
 gcc -Wall -Wextra -O2 -o "$tmp/fake-ssh.exe" "$tmp/fake-ssh.c"
-(
+if (
 	cd "$tmp"
 	"$repo/scp.exe" -O -r -S "$tmp/fake-ssh.exe" fakehost:source target
-)
-
-if [ -f "$tmp/outside/poc.txt" ]; then
-	echo "CONFIRMED: legacy SCP wrote outside the requested target directory."
-	cat "$tmp/outside/poc.txt"
-	exit 0
+); then
+	echo "FAIL: legacy SCP accepted a backslash-containing directory name."
+	exit 1
 fi
 
-echo "NOT REPRODUCED"
-find "$tmp" -maxdepth 6 -type f -print
-exit 1
+if [ -e "$tmp/outside/poc.txt" ]; then
+	echo "FAIL: legacy SCP still wrote outside the requested target directory."
+	cat "$tmp/outside/poc.txt"
+	exit 1
+fi
+
+echo "PATCH VERIFIED: legacy SCP rejected the backslash path before writing outside the target."
