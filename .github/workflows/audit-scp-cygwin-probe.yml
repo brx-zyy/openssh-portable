@@ -47,4 +47,6 @@ jobs:
           make -j2
 
       - name: Reproduce recursive SCP path traversal
-        run: sh .github/audit-scp-cygwin-backslash.txt
+        shell: pwsh
+        run: |
+          & 'D:\cygwin\bin\bash.exe' -lc 'cd "$(cygpath -u "$GITHUB_WORKSPACE")" && bash .github/audit-scp-cygwin-backslash.txt'
