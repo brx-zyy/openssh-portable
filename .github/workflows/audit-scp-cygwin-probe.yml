@@ -20,6 +20,19 @@ jobs:
       - name: Checkout fork
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
 
+      - name: Normalize build scripts to LF
+        shell: pwsh
+        run: |
+          $paths = git ls-files '*.sh' 'configure' 'config.guess' '.github/configs'
+          foreach ($path in $paths) {
+            if (Test-Path $path) {
+              $fullPath = (Resolve-Path $path).Path
+              $content = [System.IO.File]::ReadAllText($fullPath)
+              $content = $content -replace "`r`n?", "`n"
+              [System.IO.File]::WriteAllText($fullPath, $content, [System.Text.UTF8Encoding]::new($false))
+            }
+          }
+
       - name: Setup Cygwin build dependencies
         run: |
           sh -c "timeout 1200 .github/setup_ci.sh cygwin-release windows-2025 || .github/setup_ci.sh cygwin-release windows-2025"
