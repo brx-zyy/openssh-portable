@@ -29,7 +29,7 @@ jobs:
         run: |
           $roots = @("$env:GITHUB_WORKSPACE\upstream-src", "$env:GITHUB_WORKSPACE")
           foreach ($root in $roots) {
-            $paths = Get-ChildItem -Path $root -Recurse -File -Include '*.sh','configure','configs','config.guess','config.sub' | Where-Object { $_.FullName -notmatch '\\.git\\' }
+            $paths = Get-ChildItem -Path $root -Recurse -File -Include '*.sh','*.ac','*.am','*.m4','configure','aclocal.m4','configs','config.guess','config.sub' | Where-Object { $_.FullName -notmatch '\\.git\\' }
             foreach ($item in $paths) {
               $content = [System.IO.File]::ReadAllText($item.FullName)
               $content = $content.Replace("`r`n", "`n").Replace("`r", "`n")
