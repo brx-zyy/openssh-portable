@@ -1,0 +1,76 @@
+#!/bin/sh
+set -eu
+repo=$(pwd -P)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+mkdir -p "$tmp/home/a/b/target"
+expected_home=$(cygpath -u "$tmp/home")
+
+cat > "$tmp/fake-ssh.c" <<'EOF'
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+static int read_ack(void) {
+	char ack;
+	return read(STDIN_FILENO, &ack, 1) == 1 ? 0 : -1;
+}
+static int send_data(const char *s, size_t len) {
+	return write(STDOUT_FILENO, s, len) == (ssize_t)len ? 0 : -1;
+}
+int main(void) {
+	static const char source_dir[] = "D0755 0 source\n";
+	static const char traversal_dir[] = "D0755 0 ..\\..\\..\\..\n";
+	static const char payload[] =
+	    "printf 'RCE_MARKER|%s\\n' \"$HOME\" > \"$HOME/RCE_MARKER\"\n";
+	char profile_header[128];
+	int n;
+
+	if (read_ack() != 0) return 10;
+	if (send_data(source_dir, sizeof(source_dir)-1) != 0) return 11;
+	if (read_ack() != 0) return 12;
+	if (send_data(traversal_dir, sizeof(traversal_dir)-1) != 0) return 13;
+	if (read_ack() != 0) return 14;
+	n = snprintf(profile_header, sizeof(profile_header),
+	    "C0644 %zu .bash_profile\n", strlen(payload));
+	if (n < 0 || (size_t)n >= sizeof(profile_header)) return 15;
+	if (send_data(profile_header, (size_t)n) != 0) return 16;
+	if (read_ack() != 0) return 17;
+	if (send_data(payload, strlen(payload)) != 0) return 18;
+	if (send_data("\0", 1) != 0) return 19;
+	if (read_ack() != 0) return 20;
+	if (send_data("E\n", 2) != 0) return 21;
+	if (read_ack() != 0) return 22;
+	if (send_data("E\n", 2) != 0) return 23;
+	if (read_ack() != 0) return 24;
+	return 0;
+}
+EOF
+gcc -Wall -Wextra -O2 -o "$tmp/fake-ssh.exe" "$tmp/fake-ssh.c"
+
+if (
+	cd "$tmp"
+	HOME="$expected_home" "$repo/scp.exe" -O -r -S "$tmp/fake-ssh.exe" fakehost:source home/a/b/target
+) >"$tmp/scp.out" 2>&1; then
+	echo "FAIL: patched SCP unexpectedly accepted the traversal."
+	cat "$tmp/scp.out"
+	exit 1
+fi
+
+if ! grep -Fq 'error: unexpected filename:' "$tmp/scp.out"; then
+	echo "FAIL: SCP failed, but not with the expected filename-validation rejection."
+	cat "$tmp/scp.out"
+	exit 1
+fi
+if [ -e "$tmp/home/.bash_profile" ]; then
+	echo "FAIL: patched SCP wrote .bash_profile outside the requested destination."
+	find "$tmp" -maxdepth 7 -type f -print
+	exit 1
+fi
+if [ -e "$tmp/home/RCE_MARKER" ]; then
+	echo "FAIL: marker exists despite traversal rejection."
+	exit 1
+fi
+
+echo "PATCH VERIFIED: patched SCP rejected the traversal with the expected validation error."
+echo "PATCH VERIFIED: no startup file was created in the isolated HOME and no marker executed."
