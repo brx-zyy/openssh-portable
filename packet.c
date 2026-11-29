@@ -1,4 +1,5 @@
 /* $OpenBSD: packet.c,v 1.355 2026/11/28 02:08:17 djm Exp $ */
+/* Audit-only change: trigger upstream CIFuzz on the pre-auth packet/KEX paths. */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
