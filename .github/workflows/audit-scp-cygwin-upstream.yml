@@ -1,0 +1,68 @@
+name: Audit - upstream Cygwin legacy SCP traversal
+on:
+  push:
+    branches:
+      - audit/scp-cygwin-upstream-validation
+  workflow_dispatch:
+permissions: read-all
+jobs:
+  validate-upstream:
+    runs-on: windows-2025
+    env:
+      EPHEMERAL_VM: yes
+      CYGWIN: "winsymlinks:native"
+    steps:
+      - name: Checkout audit harness
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          path: audit-harness
+      - name: Checkout unmodified upstream OpenSSH
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: openssh/openssh-portable
+          ref: f3e51ec818f29a870611927242ea72f6e2a605fa
+          path: upstream-src
+      - name: Install Cygwin
+        id: cygwin_install
+        uses: cygwin/cygwin-install-action@a3d72946b163026bbd0fa9a88379ccbda4bd86bb
+      - name: Normalize upstream build scripts to LF
+        shell: pwsh
+        run: |
+          $paths = git -C upstream-src ls-files '*.sh' 'configure' 'configure.ac' 'config.guess' 'config.sub' 'fixalgorithms' '.github/configs'
+          foreach ($path in $paths) {
+            $fullPath = Join-Path 'upstream-src' $path
+            if (Test-Path $fullPath) {
+              $content = [System.IO.File]::ReadAllText((Resolve-Path $fullPath).Path)
+              $content = $content.Replace("`r`n", "`n").Replace("`r", "`n")
+              [System.IO.File]::WriteAllText((Resolve-Path $fullPath).Path, $content, [System.Text.UTF8Encoding]::new($false))
+            }
+          }
+          $harness = 'audit-harness/.github/audit-scp-cygwin-rce.txt'
+          $dest = 'upstream-src/.github/audit-scp-cygwin-rce.txt'
+          Copy-Item $harness $dest -Force
+          $content = [System.IO.File]::ReadAllText((Resolve-Path $dest).Path)
+          $content = $content.Replace("`r`n", "`n").Replace("`r", "`n")
+          [System.IO.File]::WriteAllText((Resolve-Path $dest).Path, $content, [System.Text.UTF8Encoding]::new($false))
+      - name: Setup Cygwin build dependencies
+        shell: pwsh
+        run: |
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Resolve-Path 'upstream-src').Path.Replace('\\', '/')
+          & $bash -lc "cd `$(cygpath -u '$workspace') && timeout 1200 .github/setup_ci.sh cygwin-release windows-2025"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        env:
+          CYGWIN_SETUP: ${{ steps.cygwin_install.outputs.setup }}
+      - name: Configure and build unmodified upstream
+        shell: pwsh
+        run: |
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Resolve-Path 'upstream-src').Path.Replace('\\', '/')
+          & $bash -lc "cd `$(cygpath -u '$workspace') && autoreconf && sh ./.github/configure.sh cygwin-release && make -j2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate upstream legacy SCP path traversal
+        shell: pwsh
+        run: |
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Resolve-Path 'upstream-src').Path.Replace('\\', '/')
+          & $bash -lc "cd `$(cygpath -u '$workspace') && bash .github/audit-scp-cygwin-rce.txt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
