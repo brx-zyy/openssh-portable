@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - audit/scp-cygwin-probe-only
+  workflow_dispatch:
 
 permissions: read-all
 
