@@ -36,9 +36,15 @@ jobs:
               [System.IO.File]::WriteAllText($item.FullName, $content, [System.Text.UTF8Encoding]::new($false))
             }
           }
-          $harness = "$env:GITHUB_WORKSPACE\.github\audit-scp-cygwin-rce.txt"
-          $content = [System.IO.File]::ReadAllText($harness).Replace("`r`n", "`n").Replace("`r", "`n")
-          [System.IO.File]::WriteAllText($harness, $content, [System.Text.UTF8Encoding]::new($false))
+          $harnesses = @(
+            "$env:GITHUB_WORKSPACE\.github\audit-scp-cygwin-rce.txt",
+            "$env:GITHUB_WORKSPACE\.github\audit-scp-cygwin-rce-patched.txt",
+            "$env:GITHUB_WORKSPACE\.github\audit-scp-cygwin-benign.txt"
+          )
+          foreach ($harness in $harnesses) {
+            $content = [System.IO.File]::ReadAllText($harness).Replace("`r`n", "`n").Replace("`r", "`n")
+            [System.IO.File]::WriteAllText($harness, $content, [System.Text.UTF8Encoding]::new($false))
+          }
       - name: Setup Cygwin build dependencies
         shell: pwsh
         run: |
