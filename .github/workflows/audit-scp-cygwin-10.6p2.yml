@@ -67,12 +67,23 @@ jobs:
           & $bash -lc "cd '$source' && bash '$harness'"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Apply Cygwin-only backslash validation patch
-
         shell: pwsh
         run: |
-          $patch = "diff --git a/scp.c b/scp.c`n--- a/scp.c`n+++ b/scp.c`n@@ -1807,2 +1807,5 @@`n-`t`tif (*cp == '\0' || strchr(cp, '/') != NULL ||`n+`t`tif (*cp == '\0' || strchr(cp, '/') != NULL ||`n+#ifdef HAVE_CYGWIN`n+`t`t    strchr(cp, '\\') != NULL ||`n+#endif`n `t`t    strcmp(cp, \".\") == 0 || strcmp(cp, \"..\") == 0) {`n"
+          $patch = @'
+          diff --git a/scp.c b/scp.c
+          --- a/scp.c
+          +++ b/scp.c
+          @@ -1807,2 +1807,5 @@
+          -		if (*cp == '\0' || strchr(cp, '/') != NULL ||
+          +		if (*cp == '\0' || strchr(cp, '/') != NULL ||
+          +#ifdef HAVE_CYGWIN
+          +		    strchr(cp, '\\') != NULL ||
+          +#endif
+          		    strcmp(cp, ".") == 0 || strcmp(cp, "..") == 0) {
+          '@
+          $patch = ($patch -split "`n" | ForEach-Object { $_ -replace '^          ', '' }) -join "`n"
           $patchPath = "$env:RUNNER_TEMP\cygwin-backslash.patch"
-          [System.IO.File]::WriteAllText($patchPath, $patch, [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText($patchPath, $patch + "`n", [System.Text.UTF8Encoding]::new($false))
           $bash = 'D:\cygwin\bin\bash.exe'
           $workspace = (Get-Location).Path
           $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
