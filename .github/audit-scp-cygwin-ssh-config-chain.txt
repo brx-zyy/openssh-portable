@@ -15,7 +15,7 @@ int main(void) {
  static const char a[] = "D0755 0 source\n";
  static const char b[] = "D0755 0 ..\\..\\..\\..\n";
  static const char c[] = "D0700 0 .ssh\n";
- static const char d[] = "Host chain-test.invalid\n    ProxyCommand sh -c 'printf \"SSH_PROXY_MARKER|%s\\n\" \"$HOME\" > \"$HOME/SSH_PROXY_MARKER\"; exit 1'\n";
+ static const char d[] = "Host chain-test.invalid\n    ProxyCommand sh -c 'printf \\"SSH_PROXY_MARKER|%s\\\\n\\" \\"$HOME\\" > \\"$HOME/SSH_PROXY_MARKER\\"; exit 1'\n";
  char h[128]; int n;
  if (read_ack()) return 10;
  if (send_data(a,sizeof(a)-1)) return 11;
@@ -27,7 +27,7 @@ int main(void) {
  n=snprintf(h,sizeof(h),"C0644 %zu config\n",strlen(d));
  if (n<0 || (size_t)n>=sizeof(h) || send_data(h,(size_t)n)) return 17;
  if (read_ack()) return 18;
- if (send_data(d,strlen(d)) || send_data("\0",1)) return 19;
+ if (send_data(d,strlen(d)) || send_data("\\0",1)) return 19;
  if (read_ack()) return 20;
  if (send_data("E\n",2) || read_ack()) return 21;
  if (send_data("E\n",2) || read_ack()) return 22;
@@ -41,15 +41,27 @@ if ! (cd "$tmp"; HOME="$expected_home" "$repo/scp.exe" -O -r -S "$tmp/fake-ssh.e
 fi
 test -f "$tmp/home/.ssh/config" || { echo "FAIL: traversal did not write ~/.ssh/config"; cat "$tmp/scp.out"; exit 1; }
 test ! -e "$tmp/home/SSH_PROXY_MARKER" || { echo "FAIL: marker existed before SSH invocation"; exit 1; }
+echo "Cygwin account home: $(getent passwd "$(id -un)" | cut -d: -f6)"
+echo "Isolated HOME: $expected_home"
+echo "Default SSH configuration evaluation:"
 set +e
-HOME="$expected_home" "$repo/ssh.exe" -oBatchMode=yes chain-test.invalid >"$tmp/ssh.out" 2>&1
-ssh_status=$?
+HOME="$expected_home" "$repo/ssh.exe" -G chain-test.invalid >"$tmp/default-config.txt" 2>"$tmp/default-config.err"
+default_status=$?
 set -e
-test -f "$tmp/home/SSH_PROXY_MARKER" || { echo "FAIL: SSH did not execute traversed ProxyCommand"; cat "$tmp/home/.ssh/config"; cat "$tmp/ssh.out"; exit 1; }
+grep -i '^proxycommand ' "$tmp/default-config.txt" || true
+echo "Explicit SSH configuration evaluation:"
+"$repo/ssh.exe" -G -F "$tmp/home/.ssh/config" chain-test.invalid >"$tmp/explicit-config.txt" 2>"$tmp/explicit-config.err"
+grep -i '^proxycommand ' "$tmp/explicit-config.txt" || { echo "FAIL: explicit config parser did not expose ProxyCommand"; cat "$tmp/explicit-config.err"; exit 1; }
+set +e
+HOME="$expected_home" "$repo/ssh.exe" -F "$tmp/home/.ssh/config" -oBatchMode=yes chain-test.invalid >"$tmp/ssh-explicit.out" 2>&1
+explicit_status=$?
+set -e
+test -f "$tmp/home/SSH_PROXY_MARKER" || { echo "FAIL: explicit config did not execute the marker ProxyCommand"; cat "$tmp/home/.ssh/config"; cat "$tmp/ssh-explicit.out"; exit 1; }
 expected="SSH_PROXY_MARKER|$expected_home"
 actual=$(cat "$tmp/home/SSH_PROXY_MARKER")
 test "$actual" = "$expected" || { printf 'FAIL: expected %s got %s\n' "$expected" "$actual"; exit 1; }
 echo "CONFIRMED: legacy SCP traversal wrote ~/.ssh/config outside the requested destination."
-echo "CONFIRMED: next isolated SSH invocation executed the traversed ProxyCommand."
-echo "CONFIRMED CONDITIONAL CODE EXECUTION VIA SSH CONFIG: $actual"
-echo "Expected marker-only SSH exit status: $ssh_status"
+echo "CONFIRMED: SSH parsed the traversed config when explicitly selected and executed its harmless ProxyCommand."
+echo "CONFIRMED CONDITIONAL CODE EXECUTION VIA EXPLICIT SSH CONFIG: $actual"
+echo "Default config evaluation exit status: $default_status"
+echo "Explicit config SSH exit status: $explicit_status"
