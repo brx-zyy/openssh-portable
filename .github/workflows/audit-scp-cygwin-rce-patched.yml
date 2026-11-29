@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         run: |
           $bash = 'D:\cygwin\bin\bash.exe'
-          $workspace = (Get-Location).Path.Replace('\', '/')
+          $workspace = (Get-Location).Path.Replace('\\', '/')
           & $bash -lc "cd `$(cygpath -u '$workspace') && timeout 1200 .github/setup_ci.sh cygwin-release windows-2025"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         env:
@@ -42,10 +42,10 @@ jobs:
         shell: pwsh
         run: |
           $bash = 'D:\cygwin\bin\bash.exe'
-          $workspace = (Get-Location).Path.Replace('\', '/')
+          $workspace = (Get-Location).Path.Replace('\\', '/')
           & $bash -lc "cd `$(cygpath -u '$workspace') && autoreconf && sh ./.github/configure.sh cygwin-release && make -j2"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate patched traversal rejection
         shell: pwsh
         run: |
-          & 'D:\cygwin\bin\bash.exe' -lc 'cd "$(cygpath -u "$GITHUB_WORKSPACE")" && bash .github/audit-scp-cygwin-rce.txt'
+          & 'D:\cygwin\bin\bash.exe' -lc 'cd "$(cygpath -u "$GITHUB_WORKSPACE")" && bash .github/audit-scp-cygwin-rce-patched.txt'
