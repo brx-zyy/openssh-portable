@@ -29,7 +29,7 @@ jobs:
         run: |
           $roots = @("$env:GITHUB_WORKSPACE\upstream-src", "$env:GITHUB_WORKSPACE")
           foreach ($root in $roots) {
-            $paths = Get-ChildItem -Path $root -Recurse -File -Include '*.sh','configure','configs' | Where-Object { $_.FullName -notmatch '\\.git\\' }
+            $paths = Get-ChildItem -Path $root -Recurse -File -Include '*.sh','configure','configs','config.guess','config.sub' | Where-Object { $_.FullName -notmatch '\\.git\\' }
             foreach ($item in $paths) {
               $content = [System.IO.File]::ReadAllText($item.FullName)
               $content = $content.Replace("`r`n", "`n").Replace("`r", "`n")
@@ -66,15 +66,6 @@ jobs:
           $harness = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\.github\audit-scp-cygwin-rce.txt"
           & $bash -lc "cd '$source' && bash '$harness'"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Validate benign legacy SCP transfer on patched 10.6p2
-        shell: pwsh
-        run: |
-          $bash = 'D:\cygwin\bin\bash.exe'
-          $workspace = (Get-Location).Path
-          $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
-          $harness = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\.github\audit-scp-cygwin-benign.txt"
-          & $bash -lc "cd '$source' && bash '$harness'"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Apply Cygwin-only backslash validation patch
 
         shell: pwsh
@@ -103,5 +94,14 @@ jobs:
           $workspace = (Get-Location).Path
           $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
           $harness = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\.github\audit-scp-cygwin-rce-patched.txt"
+          & $bash -lc "cd '$source' && bash '$harness'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate benign legacy SCP transfer on patched 10.6p2
+        shell: pwsh
+        run: |
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Get-Location).Path
+          $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
+          $harness = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\.github\audit-scp-cygwin-benign.txt"
           & $bash -lc "cd '$source' && bash '$harness'"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
