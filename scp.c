@@ -1873,6 +1873,9 @@ sink(int argc, char **argv, const char *src)
 		size = (off_t)ull;
 
 		if (*cp == '\0' || strchr(cp, '/') != NULL ||
+#ifdef HAVE_CYGWIN
+		    strchr(cp, '\\') != NULL ||
+#endif
 		    strcmp(cp, ".") == 0 || strcmp(cp, "..") == 0) {
 			run_err("error: unexpected filename: %s", cp);
 			exit(1);
