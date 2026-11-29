@@ -1,0 +1,97 @@
+name: Audit - Cygwin legacy SCP on OpenSSH 10.6p2
+on:
+  push:
+    branches:
+      - audit/scp-cygwin-10.6p2-validation
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate-release:
+    runs-on: windows-2025
+    env:
+      EPHEMERAL_VM: yes
+      CYGWIN: "winsymlinks:native"
+    steps:
+      - name: Checkout audit harness
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      - name: Checkout unmodified OpenSSH 10.6p2
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: openssh/openssh-portable
+          ref: V_10_6_P2
+          path: upstream-src
+      - name: Install Cygwin
+        id: cygwin_install
+        uses: cygwin/cygwin-install-action@a3d72946b163026bbd0fa9a88379ccbda4bd86bb
+      - name: Normalize build scripts to LF
+        shell: pwsh
+        run: |
+          $roots = @("$env:GITHUB_WORKSPACE\upstream-src", "$env:GITHUB_WORKSPACE")
+          foreach ($root in $roots) {
+            $paths = Get-ChildItem -Path $root -Recurse -File -Include '*.sh','configure','configs' | Where-Object { $_.FullName -notmatch '\\.git\\' }
+            foreach ($item in $paths) {
+              $content = [System.IO.File]::ReadAllText($item.FullName)
+              $content = $content.Replace("`r`n", "`n").Replace("`r", "`n")
+              [System.IO.File]::WriteAllText($item.FullName, $content, [System.Text.UTF8Encoding]::new($false))
+            }
+          }
+          $harness = "$env:GITHUB_WORKSPACE\.github\audit-scp-cygwin-rce.txt"
+          $content = [System.IO.File]::ReadAllText($harness).Replace("`r`n", "`n").Replace("`r", "`n")
+          [System.IO.File]::WriteAllText($harness, $content, [System.Text.UTF8Encoding]::new($false))
+      - name: Setup Cygwin build dependencies
+        shell: pwsh
+        run: |
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Get-Location).Path
+          $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
+          & $bash -lc "cd '$source' && timeout 1200 .github/setup_ci.sh cygwin-release windows-2025"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        env:
+          CYGWIN_SETUP: ${{ steps.cygwin_install.outputs.setup }}
+      - name: Configure and build unmodified 10.6p2
+        shell: pwsh
+        run: |
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Get-Location).Path
+          $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
+          & $bash -lc "cd '$source' && autoreconf && sh ./.github/configure.sh cygwin-release && make -j2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate vulnerable 10.6p2 traversal and delayed startup execution
+        shell: pwsh
+        run: |
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Get-Location).Path
+          $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
+          $harness = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\.github\audit-scp-cygwin-rce.txt"
+          & $bash -lc "cd '$source' && bash '$harness'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Apply Cygwin-only backslash validation patch
+        shell: pwsh
+        run: |
+          $patch = "diff --git a/scp.c b/scp.c`n--- a/scp.c`n+++ b/scp.c`n@@`n-`t`tif (*cp == '\0' || strchr(cp, '/') != NULL ||`n+`t`tif (*cp == '\0' || strchr(cp, '/') != NULL ||`n+#ifdef HAVE_CYGWIN`n+`t`t    strchr(cp, '\\') != NULL ||`n+#endif`n `t`t    strcmp(cp, \".\") == 0 || strcmp(cp, \"..\") == 0) {`n"
+          $patchPath = "$env:RUNNER_TEMP\cygwin-backslash.patch"
+          [System.IO.File]::WriteAllText($patchPath, $patch, [System.Text.UTF8Encoding]::new($false))
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Get-Location).Path
+          $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
+          $patchUnix = & 'D:\cygwin\bin\cygpath.exe' -u $patchPath
+          & $bash -lc "cd '$source' && git apply '$patchUnix'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Rebuild patched 10.6p2
+        shell: pwsh
+        run: |
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Get-Location).Path
+          $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
+          & $bash -lc "cd '$source' && make clean && make -j2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate patched 10.6p2 rejects traversal
+        shell: pwsh
+        run: |
+          $bash = 'D:\cygwin\bin\bash.exe'
+          $workspace = (Get-Location).Path
+          $source = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\upstream-src"
+          $harness = & 'D:\cygwin\bin\cygpath.exe' -u "$workspace\.github\audit-scp-cygwin-rce-patched.txt"
+          & $bash -lc "cd '$source' && bash '$harness'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
